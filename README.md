@@ -8,7 +8,7 @@
 
 ## 配置
 
-项目按约定读取仓库根目录中的 **`config.loacal.json`**（保留 `loacal` 拼写）。填写火山方舟 API Key：
+项目读取仓库根目录中的 **`config.local.json`**。填写火山方舟 API Key：
 
 ```json
 {
@@ -19,7 +19,7 @@
 }
 ```
 
-`config.loacal.json` 已被 `.gitignore` 忽略，API Key 不会被 Git 提交。修改配置后重启 ComfyUI。
+`config.local.json` 已被 `.gitignore` 忽略，API Key 不会被 Git 提交。修改配置后重启 ComfyUI。
 
 ## 节点说明
 

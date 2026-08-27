@@ -25,6 +25,9 @@ def png_base64(color):
 
 
 class PayloadTests(unittest.TestCase):
+    def test_config_uses_standard_local_filename(self):
+        self.assertEqual(seedream_nodes.CONFIG_PATH.name, "config.local.json")
+
     def test_example_workflows_match_registered_nodes_and_links(self):
         expected_generators = {
             "01_seedream_5_pro_text_to_image.json": ("ComfyUI-Seedream 5.0 Pro", 3),

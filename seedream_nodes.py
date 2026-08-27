@@ -12,7 +12,7 @@ from nodes import SaveImage
 
 
 ROOT_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = ROOT_DIR / "config.loacal.json"
+CONFIG_PATH = ROOT_DIR / "config.local.json"
 DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 PRO_MODEL = "doubao-seedream-5-0-260128"
 LITE_MODEL = "doubao-seedream-5-0-lite-260128"
@@ -23,16 +23,16 @@ VALID_SIZE_PRESETS = ("2k", "3k", "4k")
 def load_config():
     if not CONFIG_PATH.exists():
         raise ValueError(
-            "Missing config.loacal.json. Copy config.example.json to "
-            "config.loacal.json and add your Ark API key."
+            "Missing config.local.json. Copy config.example.json to "
+            "config.local.json and add your Ark API key."
         )
     try:
         data = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"Unable to read config.loacal.json: {exc}") from exc
+        raise ValueError(f"Unable to read config.local.json: {exc}") from exc
     api_key = str(data.get("api_key") or "").strip()
     if not api_key:
-        raise ValueError("api_key is required in config.loacal.json.")
+        raise ValueError("api_key is required in config.local.json.")
     return data
 
 
