@@ -1,0 +1,116 @@
+import base64
+import io
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import torch
+from PIL import Image
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COMFY_ROOT = ROOT.parents[1]
+sys.path.insert(0, str(COMFY_ROOT))
+sys.path.insert(0, str(ROOT))
+
+import seedream_nodes
+
+
+def png_base64(color):
+    buffer = io.BytesIO()
+    Image.new("RGB", (4, 3), color=color).save(buffer, format="PNG")
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+class PayloadTests(unittest.TestCase):
+    def test_example_workflows_match_registered_nodes_and_links(self):
+        expected_generators = {
+            "01_seedream_5_pro_text_to_image.json": "ComfyUI-Seedream 5.0 Pro",
+            "02_seedream_5_lite_group_images.json": "ComfyUI-Seedream 5.0 Lite",
+        }
+        for filename, generator_type in expected_generators.items():
+            with self.subTest(filename=filename):
+                workflow = json.loads((ROOT / "examples" / filename).read_text(encoding="utf-8"))
+                self.assertEqual(workflow["version"], 0.4)
+                self.assertEqual(workflow["links"], [[1, 1, 0, 2, 0, "IMAGE"]])
+                self.assertEqual(workflow["nodes"][0]["type"], generator_type)
+                self.assertEqual(workflow["nodes"][1]["type"], "ComfyUI-Seedream Save Image")
+                self.assertIn(generator_type, seedream_nodes.NODE_CLASS_MAPPINGS)
+                self.assertIn(workflow["nodes"][1]["type"], seedream_nodes.NODE_CLASS_MAPPINGS)
+
+    def test_all_three_nodes_are_registered(self):
+        self.assertEqual(
+            set(seedream_nodes.NODE_CLASS_MAPPINGS),
+            {
+                "ComfyUI-Seedream 5.0 Pro",
+                "ComfyUI-Seedream 5.0 Lite",
+                "ComfyUI-Seedream Save Image",
+            },
+        )
+
+    def test_pro_payload_has_no_lite_only_fields(self):
+        payload = seedream_nodes.build_payload(
+            seedream_nodes.PRO_MODEL,
+            "test",
+            "2K",
+            "png",
+            optimize_mode="fast",
+        )
+        self.assertEqual(payload["model"], "doubao-seedream-5-0-260128")
+        self.assertEqual(payload["response_format"], "b64_json")
+        self.assertIs(payload["watermark"], False)
+        self.assertEqual(payload["optimize_prompt_options"], {"mode": "fast"})
+        self.assertNotIn("sequential_image_generation", payload)
+
+    def test_lite_group_payload(self):
+        payload = seedream_nodes.build_payload(
+            seedream_nodes.LITE_MODEL,
+            "three images",
+            "2K",
+            "jpeg",
+            sequential_mode="auto",
+            max_images=3,
+            web_search=True,
+        )
+        self.assertEqual(payload["model"], "doubao-seedream-5-0-lite-260128")
+        self.assertEqual(payload["sequential_image_generation_options"], {"max_images": 3})
+        self.assertEqual(payload["tools"], [{"type": "web_search"}])
+        self.assertIs(payload["watermark"], False)
+
+    def test_watermark_control_is_hidden_from_both_nodes(self):
+        pro_inputs = seedream_nodes.Seedream50ProNode.INPUT_TYPES()["required"]
+        lite_inputs = seedream_nodes.Seedream50LiteNode.INPUT_TYPES()["required"]
+        self.assertNotIn("watermark", pro_inputs)
+        self.assertNotIn("watermark", lite_inputs)
+
+    def test_reference_batch_becomes_data_urls(self):
+        images = torch.zeros((2, 3, 4, 3), dtype=torch.float32)
+        urls = seedream_nodes.image_batch_to_data_urls(images, limit=2)
+        self.assertEqual(len(urls), 2)
+        self.assertTrue(all(url.startswith("data:image/png;base64,") for url in urls))
+
+    def test_decodes_multiple_images_to_batch(self):
+        result = seedream_nodes.decode_response_images(
+            {"data": [{"b64_json": png_base64("red")}, {"b64_json": png_base64("blue")}]}
+        )
+        self.assertEqual(tuple(result.shape), (2, 3, 4, 3))
+
+    def test_top_level_api_error_is_preserved(self):
+        with self.assertRaisesRegex(ValueError, "ContentPolicy: blocked"):
+            seedream_nodes.decode_response_images(
+                {"error": {"code": "ContentPolicy", "message": "blocked"}}
+            )
+
+    def test_save_node_uses_seedream_timestamp_prefix(self):
+        node = object.__new__(seedream_nodes.SeedreamSaveImageNode)
+        images = torch.zeros((1, 2, 2, 3), dtype=torch.float32)
+        with mock.patch.object(seedream_nodes.SaveImage, "save_images", return_value={}) as save:
+            node.save_images(images)
+        prefix = save.call_args.kwargs["filename_prefix"]
+        self.assertRegex(prefix, r"^seedream_\d{8}_\d{6}$")
+
+
+if __name__ == "__main__":
+    unittest.main()
