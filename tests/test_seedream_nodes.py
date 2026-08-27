@@ -59,6 +59,7 @@ class PayloadTests(unittest.TestCase):
             optimize_mode="fast",
         )
         self.assertEqual(payload["model"], "doubao-seedream-5-0-260128")
+        self.assertEqual(payload["size"], "2k")
         self.assertEqual(payload["response_format"], "b64_json")
         self.assertIs(payload["watermark"], False)
         self.assertEqual(payload["optimize_prompt_options"], {"mode": "fast"})
@@ -75,9 +76,24 @@ class PayloadTests(unittest.TestCase):
             web_search=True,
         )
         self.assertEqual(payload["model"], "doubao-seedream-5-0-lite-260128")
+        self.assertEqual(payload["size"], "2k")
         self.assertEqual(payload["sequential_image_generation_options"], {"max_images": 3})
         self.assertEqual(payload["tools"], [{"type": "web_search"}])
         self.assertIs(payload["watermark"], False)
+
+    def test_current_size_presets_and_explicit_dimensions_are_normalized(self):
+        self.assertEqual(seedream_nodes.normalize_size("2K"), "2k")
+        self.assertEqual(seedream_nodes.normalize_size("3k"), "3k")
+        self.assertEqual(seedream_nodes.normalize_size("4K"), "4k")
+        self.assertEqual(seedream_nodes.normalize_size("2048X3072"), "2048x3072")
+
+    def test_legacy_pro_size_is_rejected_before_api_request(self):
+        with self.assertRaisesRegex(ValueError, "Old 1K and 1.5K workflow values"):
+            seedream_nodes.normalize_size("1K")
+
+    def test_pro_frontend_uses_current_api_size_presets(self):
+        size_options = seedream_nodes.Seedream50ProNode.INPUT_TYPES()["required"]["size"][0]
+        self.assertEqual(size_options, ["2K", "3K", "4K"])
 
     def test_watermark_control_is_hidden_from_both_nodes(self):
         pro_inputs = seedream_nodes.Seedream50ProNode.INPUT_TYPES()["required"]

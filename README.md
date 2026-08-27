@@ -29,6 +29,8 @@ Lite 的 `sequential_mode=auto` 会启用组图，`max_images` 控制最多返�
 
 两个生成节点均在后端固定关闭水印，前端不显示水印开关。
 
+当前线上 API 的 Pro 与 Lite 分辨率档位均为 `2K`、`3K`、`4K`。节点发送请求时会自动转换为接口要求的 `2k`、`3k`、`4k`。
+
 完整操作步骤见 [中文使用教程](./docs/使用教程.md)。
 
 可直接导入的工作流见 [examples](./examples/README.md)：

@@ -17,6 +17,7 @@ DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 PRO_MODEL = "doubao-seedream-5-0-260128"
 LITE_MODEL = "doubao-seedream-5-0-lite-260128"
 NODE_CATEGORY = "ComfyUI-Seedream"
+VALID_SIZE_PRESETS = ("2k", "3k", "4k")
 
 
 def load_config():
@@ -51,6 +52,22 @@ def image_batch_to_data_urls(images, limit):
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         data_urls.append(f"data:image/png;base64,{encoded}")
     return data_urls
+
+
+def normalize_size(size):
+    value = str(size or "").strip()
+    preset = value.lower()
+    if preset in VALID_SIZE_PRESETS:
+        return preset
+
+    dimensions = value.lower().split("x")
+    if len(dimensions) == 2 and all(part.isdigit() and int(part) > 0 for part in dimensions):
+        return f"{int(dimensions[0])}x{int(dimensions[1])}"
+
+    raise ValueError(
+        f"Unsupported size '{value}'. The current Seedream 5.0 API accepts 2K, 3K, 4K, "
+        "or an explicit WIDTHxHEIGHT value. Old 1K and 1.5K workflow values are no longer accepted."
+    )
 
 
 def decode_response_images(response_data):
@@ -108,7 +125,7 @@ def build_payload(
     payload = {
         "model": model,
         "prompt": prompt,
-        "size": size,
+        "size": normalize_size(size),
         "output_format": output_format,
         "response_format": "b64_json",
         "watermark": False,
@@ -160,7 +177,7 @@ class Seedream50ProNode:
         return {
             "required": {
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
-                "size": (["1K", "1.5K", "2K"], {"default": "2K"}),
+                "size": (["2K", "3K", "4K"], {"default": "2K"}),
                 "output_format": (["png", "jpeg"], {"default": "png"}),
                 "optimize_mode": (["standard", "fast"], {"default": "standard"}),
             },
