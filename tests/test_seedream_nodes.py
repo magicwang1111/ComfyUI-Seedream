@@ -27,15 +27,16 @@ def png_base64(color):
 class PayloadTests(unittest.TestCase):
     def test_example_workflows_match_registered_nodes_and_links(self):
         expected_generators = {
-            "01_seedream_5_pro_text_to_image.json": "ComfyUI-Seedream 5.0 Pro",
-            "02_seedream_5_lite_group_images.json": "ComfyUI-Seedream 5.0 Lite",
+            "01_seedream_5_pro_text_to_image.json": ("ComfyUI-Seedream 5.0 Pro", 3),
+            "02_seedream_5_lite_group_images.json": ("ComfyUI-Seedream 5.0 Lite", 6),
         }
-        for filename, generator_type in expected_generators.items():
+        for filename, (generator_type, widget_count) in expected_generators.items():
             with self.subTest(filename=filename):
                 workflow = json.loads((ROOT / "examples" / filename).read_text(encoding="utf-8"))
                 self.assertEqual(workflow["version"], 0.4)
                 self.assertEqual(workflow["links"], [[1, 1, 0, 2, 0, "IMAGE"]])
                 self.assertEqual(workflow["nodes"][0]["type"], generator_type)
+                self.assertEqual(len(workflow["nodes"][0]["widgets_values"]), widget_count)
                 self.assertEqual(workflow["nodes"][1]["type"], "ComfyUI-Seedream Save Image")
                 self.assertIn(generator_type, seedream_nodes.NODE_CLASS_MAPPINGS)
                 self.assertIn(workflow["nodes"][1]["type"], seedream_nodes.NODE_CLASS_MAPPINGS)
@@ -56,14 +57,27 @@ class PayloadTests(unittest.TestCase):
             "test",
             "2K",
             "png",
-            optimize_mode="fast",
         )
         self.assertEqual(payload["model"], "doubao-seedream-5-0-260128")
         self.assertEqual(payload["size"], "2k")
         self.assertEqual(payload["response_format"], "b64_json")
         self.assertIs(payload["watermark"], False)
-        self.assertEqual(payload["optimize_prompt_options"], {"mode": "fast"})
+        self.assertNotIn("optimize_prompt_options", payload)
         self.assertNotIn("sequential_image_generation", payload)
+
+    def test_pro_forces_standard_prompt_optimization(self):
+        with (
+            mock.patch.object(
+                seedream_nodes,
+                "load_config",
+                return_value={"pro_model": seedream_nodes.PRO_MODEL},
+            ),
+            mock.patch.object(seedream_nodes, "request_images", return_value="image") as request,
+        ):
+            result = seedream_nodes.Seedream50ProNode().generate("test", "2K", "png")
+        self.assertEqual(result, ("image",))
+        payload = request.call_args.args[0]
+        self.assertEqual(payload["optimize_prompt_options"], {"mode": "standard"})
 
     def test_lite_group_payload(self):
         payload = seedream_nodes.build_payload(
@@ -92,8 +106,10 @@ class PayloadTests(unittest.TestCase):
             seedream_nodes.normalize_size("1K")
 
     def test_pro_frontend_uses_current_api_size_presets(self):
-        size_options = seedream_nodes.Seedream50ProNode.INPUT_TYPES()["required"]["size"][0]
+        required = seedream_nodes.Seedream50ProNode.INPUT_TYPES()["required"]
+        size_options = required["size"][0]
         self.assertEqual(size_options, ["2K", "3K", "4K"])
+        self.assertNotIn("optimize_mode", required)
 
     def test_watermark_control_is_hidden_from_both_nodes(self):
         pro_inputs = seedream_nodes.Seedream50ProNode.INPUT_TYPES()["required"]

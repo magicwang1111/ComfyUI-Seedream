@@ -115,7 +115,6 @@ def build_payload(
     images=None,
     sequential_mode=None,
     max_images=1,
-    optimize_mode=None,
     web_search=False,
 ):
     prompt = str(prompt or "").strip()
@@ -136,8 +135,6 @@ def build_payload(
         payload["sequential_image_generation"] = sequential_mode
         if sequential_mode == "auto":
             payload["sequential_image_generation_options"] = {"max_images": int(max_images)}
-    if optimize_mode is not None:
-        payload["optimize_prompt_options"] = {"mode": optimize_mode}
     if web_search:
         payload["tools"] = [{"type": "web_search"}]
     return payload
@@ -179,12 +176,11 @@ class Seedream50ProNode:
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
                 "size": (["2K", "3K", "4K"], {"default": "2K"}),
                 "output_format": (["png", "jpeg"], {"default": "png"}),
-                "optimize_mode": (["standard", "fast"], {"default": "standard"}),
             },
             "optional": {"image": ("IMAGE",)},
         }
 
-    def generate(self, prompt, size, output_format, optimize_mode, image=None):
+    def generate(self, prompt, size, output_format, image=None):
         config = load_config()
         reference_images = image_batch_to_data_urls(image, limit=10)
         payload = build_payload(
@@ -193,8 +189,8 @@ class Seedream50ProNode:
             size,
             output_format,
             images=reference_images,
-            optimize_mode=optimize_mode,
         )
+        payload["optimize_prompt_options"] = {"mode": "standard"}
         return (request_images(payload),)
 
 

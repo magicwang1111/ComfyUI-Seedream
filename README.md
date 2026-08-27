@@ -31,6 +31,8 @@ Lite 的 `sequential_mode=auto` 会启用组图，`max_images` 控制最多返�
 
 当前线上 API 的 Pro 与 Lite 分辨率档位均为 `2K`、`3K`、`4K`。节点发送请求时会自动转换为接口要求的 `2k`、`3k`、`4k`。
 
+Pro 的提示词优化模式在后端固定为当前接口唯一接受的 `standard`，前端不显示无效的模式开关。
+
 完整操作步骤见 [中文使用教程](./docs/使用教程.md)。
 
 可直接导入的工作流见 [examples](./examples/README.md)：
