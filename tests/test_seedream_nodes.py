@@ -44,10 +44,11 @@ class PayloadTests(unittest.TestCase):
                 self.assertIn(generator_type, seedream_nodes.NODE_CLASS_MAPPINGS)
                 self.assertIn(workflow["nodes"][1]["type"], seedream_nodes.NODE_CLASS_MAPPINGS)
 
-    def test_all_three_nodes_are_registered(self):
+    def test_all_nodes_are_registered(self):
         self.assertEqual(
             set(seedream_nodes.NODE_CLASS_MAPPINGS),
             {
+                "ComfyUI-Seedream 5.5",
                 "ComfyUI-Seedream 5.0 Pro",
                 "ComfyUI-Seedream 5.0 Lite",
                 "ComfyUI-Seedream Save Image",

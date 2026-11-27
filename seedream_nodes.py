@@ -16,6 +16,8 @@ CONFIG_PATH = ROOT_DIR / "config.local.json"
 DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 PRO_MODEL = "doubao-seedream-5-0-260128"
 LITE_MODEL = "doubao-seedream-5-0-lite-260128"
+SEEDREAM_55_MODEL = "doubao-seedream-5-5-261028"
+SEEDREAM_55_SIZES = ("1K", "1.5K", "2K")
 NODE_CATEGORY = "ComfyUI-Seedream"
 VALID_SIZE_PRESETS = ("2k", "3k", "4k")
 
@@ -121,10 +123,16 @@ def build_payload(
     if not prompt:
         raise ValueError("prompt is required.")
 
+    if model == SEEDREAM_55_MODEL:
+        if size not in SEEDREAM_55_SIZES:
+            raise ValueError(f"Seedream 5.5 size must be one of {SEEDREAM_55_SIZES}.")
+    else:
+        size = normalize_size(size)
+
     payload = {
         "model": model,
         "prompt": prompt,
-        "size": normalize_size(size),
+        "size": size,
         "output_format": output_format,
         "response_format": "b64_json",
         "watermark": False,
@@ -194,6 +202,20 @@ class Seedream50ProNode:
         return (request_images(payload),)
 
 
+class Seedream55Node(Seedream50ProNode):
+    @classmethod
+    def INPUT_TYPES(cls):
+        inputs = super().INPUT_TYPES()
+        inputs["required"]["size"] = (list(SEEDREAM_55_SIZES), {"default": "2K"})
+        return inputs
+
+    def generate(self, prompt, size, output_format, image=None):
+        references = image_batch_to_data_urls(image, limit=10)
+        payload = build_payload(SEEDREAM_55_MODEL, prompt, size, output_format, images=references)
+        payload["background"] = "opaque"
+        return (request_images(payload),)
+
+
 class Seedream50LiteNode:
     RETURN_TYPES = ("IMAGE",)
     RETURN_NAMES = ("images",)
@@ -260,6 +282,7 @@ class SeedreamSaveImageNode(SaveImage):
 
 
 NODE_CLASS_MAPPINGS = {
+    "ComfyUI-Seedream 5.5": Seedream55Node,
     "ComfyUI-Seedream 5.0 Pro": Seedream50ProNode,
     "ComfyUI-Seedream 5.0 Lite": Seedream50LiteNode,
     "ComfyUI-Seedream Save Image": SeedreamSaveImageNode,
