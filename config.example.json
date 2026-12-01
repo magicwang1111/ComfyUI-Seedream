@@ -1,6 +1,6 @@
 {
   "api_key": "",
   "base_url": "https://ark.cn-beijing.volces.com/api/v3",
-  "pro_model": "doubao-seedream-5-0-260128",
-  "lite_model": "doubao-seedream-5-0-lite-260128"
+  "pro_model": "doubao-seedream-5-0-pro-260628",
+  "flash_model": "doubao-seedream-5-0-flash-260915"
 }

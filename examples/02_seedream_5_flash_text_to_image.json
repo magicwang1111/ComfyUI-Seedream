@@ -4,7 +4,7 @@
   "nodes": [
     {
       "id": 1,
-      "type": "ComfyUI-Seedream 5.0 Lite",
+      "type": "ComfyUI-Seedream 5.0 Flash",
       "pos": [360, 220],
       "size": [460, 390],
       "flags": {},
@@ -26,15 +26,12 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "ComfyUI-Seedream 5.0 Lite"
+        "Node name for S&R": "ComfyUI-Seedream 5.0 Flash"
       },
       "widgets_values": [
-        "生成四张连续的影视分镜：宇航员在空间站外维修设备；发现陨石逼近；紧急返回舱门；安全进入空间站。四张画面保持同一人物、宇航服和电影色调",
+        "生成一张电影感画面：宇航员在空间站外维修设备，背景是地球和远处的星空，写实摄影，16:9 横图",
         "2K",
-        "png",
-        "auto",
-        4,
-        false
+        "png"
       ]
     },
     {

@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,7 +32,7 @@ class PayloadTests(unittest.TestCase):
     def test_example_workflows_match_registered_nodes_and_links(self):
         expected_generators = {
             "01_seedream_5_pro_text_to_image.json": ("ComfyUI-Seedream 5.0 Pro", 3),
-            "02_seedream_5_lite_group_images.json": ("ComfyUI-Seedream 5.0 Lite", 6),
+            "02_seedream_5_flash_text_to_image.json": ("ComfyUI-Seedream 5.0 Flash", 3),
         }
         for filename, (generator_type, widget_count) in expected_generators.items():
             with self.subTest(filename=filename):
@@ -50,6 +51,7 @@ class PayloadTests(unittest.TestCase):
             {
                 "ComfyUI-Seedream 5.5",
                 "ComfyUI-Seedream 5.0 Pro",
+                "ComfyUI-Seedream 5.0 Flash",
                 "ComfyUI-Seedream 5.0 Lite",
                 "ComfyUI-Seedream Save Image",
             },
@@ -62,8 +64,8 @@ class PayloadTests(unittest.TestCase):
             "2K",
             "png",
         )
-        self.assertEqual(payload["model"], "doubao-seedream-5-0-260128")
-        self.assertEqual(payload["size"], "2k")
+        self.assertEqual(payload["model"], "doubao-seedream-5-0-pro-260628")
+        self.assertEqual(payload["size"], "2K")
         self.assertEqual(payload["response_format"], "b64_json")
         self.assertIs(payload["watermark"], False)
         self.assertNotIn("optimize_prompt_options", payload)
@@ -83,36 +85,62 @@ class PayloadTests(unittest.TestCase):
         payload = request.call_args.args[0]
         self.assertEqual(payload["optimize_prompt_options"], {"mode": "standard"})
 
-    def test_lite_group_payload(self):
-        payload = seedream_nodes.build_payload(
-            seedream_nodes.LITE_MODEL,
-            "three images",
-            "2K",
-            "jpeg",
-            sequential_mode="auto",
-            max_images=3,
-            web_search=True,
-        )
-        self.assertEqual(payload["model"], "doubao-seedream-5-0-lite-260128")
-        self.assertEqual(payload["size"], "2k")
-        self.assertEqual(payload["sequential_image_generation_options"], {"max_images": 3})
-        self.assertEqual(payload["tools"], [{"type": "web_search"}])
-        self.assertIs(payload["watermark"], False)
+    def test_flash_and_legacy_lite_submit_current_single_image_payload(self):
+        for node in [seedream_nodes.Seedream50FlashNode(), seedream_nodes.Seedream50LiteNode()]:
+            with (
+                self.subTest(node=type(node).__name__),
+                mock.patch.object(seedream_nodes, "load_config", return_value={}),
+                mock.patch.object(seedream_nodes, "request_images", return_value="image") as request,
+            ):
+                args = ("test", "1.5K", "jpeg")
+                if isinstance(node, seedream_nodes.Seedream50LiteNode):
+                    args += ("disabled", 1, False)
+                self.assertEqual(node.generate(*args), ("image",))
+                payload = request.call_args.args[0]
+                self.assertEqual(payload["model"], "doubao-seedream-5-0-flash-260915")
+                self.assertEqual(payload["size"], "1.5K")
+                self.assertNotIn("sequential_image_generation", payload)
+                self.assertNotIn("sequential_image_generation_options", payload)
+                self.assertNotIn("tools", payload)
+
+    def test_legacy_group_and_web_search_fail_before_sending_request(self):
+        for mode, web_search in [("auto", False), ("disabled", True)]:
+            with mock.patch.object(seedream_nodes, "request_images") as request:
+                with self.assertRaisesRegex(ValueError, "Set sequential_mode=disabled"):
+                    seedream_nodes.Seedream50LiteNode().generate("test", "2K", "png", mode, 4, web_search)
+                request.assert_not_called()
+
+    def test_old_config_models_migrate_without_changing_credentials_or_custom_endpoints(self):
+        for pro, lite, expected_pro, expected_flash in [
+            ("doubao-seedream-5-0-260128", "doubao-seedream-5-0-lite-260128", seedream_nodes.PRO_MODEL, seedream_nodes.FLASH_MODEL),
+            ("ep-custom-pro", "ep-custom-lite", "ep-custom-pro", "ep-custom-lite"),
+        ]:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "config.local.json"
+                original = json.dumps({"api_key": "test-key", "pro_model": pro, "lite_model": lite})
+                path.write_text(original, encoding="utf-8")
+                with mock.patch.object(seedream_nodes, "CONFIG_PATH", path):
+                    config = seedream_nodes.load_config()
+                self.assertEqual(config["api_key"], "test-key")
+                self.assertEqual(config["pro_model"], expected_pro)
+                self.assertEqual(config["flash_model"], expected_flash)
+                self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_current_size_presets_and_explicit_dimensions_are_normalized(self):
-        self.assertEqual(seedream_nodes.normalize_size("2K"), "2k")
-        self.assertEqual(seedream_nodes.normalize_size("3k"), "3k")
-        self.assertEqual(seedream_nodes.normalize_size("4K"), "4k")
+        self.assertEqual(seedream_nodes.normalize_size("1k"), "1K")
+        self.assertEqual(seedream_nodes.normalize_size("1.5k"), "1.5K")
+        self.assertEqual(seedream_nodes.normalize_size("2K"), "2K")
         self.assertEqual(seedream_nodes.normalize_size("2048X3072"), "2048x3072")
 
     def test_legacy_pro_size_is_rejected_before_api_request(self):
-        with self.assertRaisesRegex(ValueError, "Old 1K and 1.5K workflow values"):
-            seedream_nodes.normalize_size("1K")
+        for size in ["3K", "4K"]:
+            with self.assertRaisesRegex(ValueError, "Update old 3K/4K workflows"):
+                seedream_nodes.normalize_size(size)
 
     def test_pro_frontend_uses_current_api_size_presets(self):
         required = seedream_nodes.Seedream50ProNode.INPUT_TYPES()["required"]
         size_options = required["size"][0]
-        self.assertEqual(size_options, ["2K", "3K", "4K"])
+        self.assertEqual(size_options, ["1K", "1.5K", "2K"])
         self.assertNotIn("optimize_mode", required)
 
     def test_watermark_control_is_hidden_from_both_nodes(self):

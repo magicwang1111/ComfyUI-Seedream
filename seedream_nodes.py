@@ -14,12 +14,11 @@ from nodes import SaveImage
 ROOT_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = ROOT_DIR / "config.local.json"
 DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
-PRO_MODEL = "doubao-seedream-5-0-260128"
-LITE_MODEL = "doubao-seedream-5-0-lite-260128"
+PRO_MODEL = "doubao-seedream-5-0-pro-260628"
+FLASH_MODEL = "doubao-seedream-5-0-flash-260915"
 SEEDREAM_55_MODEL = "doubao-seedream-5-5-261028"
-SEEDREAM_55_SIZES = ("1K", "1.5K", "2K")
+SIZE_PRESETS = ("1K", "1.5K", "2K")
 NODE_CATEGORY = "ComfyUI-Seedream"
-VALID_SIZE_PRESETS = ("2k", "3k", "4k")
 
 
 def load_config():
@@ -35,6 +34,12 @@ def load_config():
     api_key = str(data.get("api_key") or "").strip()
     if not api_key:
         raise ValueError("api_key is required in config.local.json.")
+    if data.get("pro_model") == "doubao-seedream-5-0-260128":
+        data["pro_model"] = PRO_MODEL
+    if not data.get("flash_model"):
+        data["flash_model"] = data.get("lite_model") or FLASH_MODEL
+    if data["flash_model"] == "doubao-seedream-5-0-lite-260128":
+        data["flash_model"] = FLASH_MODEL
     return data
 
 
@@ -58,8 +63,8 @@ def image_batch_to_data_urls(images, limit):
 
 def normalize_size(size):
     value = str(size or "").strip()
-    preset = value.lower()
-    if preset in VALID_SIZE_PRESETS:
+    preset = value.upper()
+    if preset in SIZE_PRESETS:
         return preset
 
     dimensions = value.lower().split("x")
@@ -67,8 +72,8 @@ def normalize_size(size):
         return f"{int(dimensions[0])}x{int(dimensions[1])}"
 
     raise ValueError(
-        f"Unsupported size '{value}'. The current Seedream 5.0 API accepts 2K, 3K, 4K, "
-        "or an explicit WIDTHxHEIGHT value. Old 1K and 1.5K workflow values are no longer accepted."
+        f"Unsupported size '{value}'. Seedream 5.0 Pro/Flash and 5.5 accept 1K, 1.5K, 2K, "
+        "or an explicit WIDTHxHEIGHT value. Update old 3K/4K workflows to a supported size."
     )
 
 
@@ -115,19 +120,12 @@ def build_payload(
     size,
     output_format,
     images=None,
-    sequential_mode=None,
-    max_images=1,
-    web_search=False,
 ):
     prompt = str(prompt or "").strip()
     if not prompt:
         raise ValueError("prompt is required.")
 
-    if model == SEEDREAM_55_MODEL:
-        if size not in SEEDREAM_55_SIZES:
-            raise ValueError(f"Seedream 5.5 size must be one of {SEEDREAM_55_SIZES}.")
-    else:
-        size = normalize_size(size)
+    size = normalize_size(size)
 
     payload = {
         "model": model,
@@ -139,12 +137,6 @@ def build_payload(
     }
     if images:
         payload["image"] = images[0] if len(images) == 1 else images
-    if sequential_mode is not None:
-        payload["sequential_image_generation"] = sequential_mode
-        if sequential_mode == "auto":
-            payload["sequential_image_generation_options"] = {"max_images": int(max_images)}
-    if web_search:
-        payload["tools"] = [{"type": "web_search"}]
     return payload
 
 
@@ -172,6 +164,8 @@ def request_images(payload):
 
 
 class Seedream50ProNode:
+    MODEL = PRO_MODEL
+    MODEL_CONFIG_KEY = "pro_model"
     RETURN_TYPES = ("IMAGE",)
     RETURN_NAMES = ("images",)
     FUNCTION = "generate"
@@ -182,7 +176,7 @@ class Seedream50ProNode:
         return {
             "required": {
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
-                "size": (["2K", "3K", "4K"], {"default": "2K"}),
+                "size": (list(SIZE_PRESETS), {"default": "2K"}),
                 "output_format": (["png", "jpeg"], {"default": "png"}),
             },
             "optional": {"image": ("IMAGE",)},
@@ -192,7 +186,7 @@ class Seedream50ProNode:
         config = load_config()
         reference_images = image_batch_to_data_urls(image, limit=10)
         payload = build_payload(
-            str(config.get("pro_model") or PRO_MODEL),
+            str(config.get(self.MODEL_CONFIG_KEY) or self.MODEL),
             prompt,
             size,
             output_format,
@@ -202,13 +196,12 @@ class Seedream50ProNode:
         return (request_images(payload),)
 
 
-class Seedream55Node(Seedream50ProNode):
-    @classmethod
-    def INPUT_TYPES(cls):
-        inputs = super().INPUT_TYPES()
-        inputs["required"]["size"] = (list(SEEDREAM_55_SIZES), {"default": "2K"})
-        return inputs
+class Seedream50FlashNode(Seedream50ProNode):
+    MODEL = FLASH_MODEL
+    MODEL_CONFIG_KEY = "flash_model"
 
+
+class Seedream55Node(Seedream50ProNode):
     def generate(self, prompt, size, output_format, image=None):
         references = image_batch_to_data_urls(image, limit=10)
         payload = build_payload(SEEDREAM_55_MODEL, prompt, size, output_format, images=references)
@@ -216,18 +209,16 @@ class Seedream55Node(Seedream50ProNode):
         return (request_images(payload),)
 
 
-class Seedream50LiteNode:
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("images",)
-    FUNCTION = "generate"
-    CATEGORY = NODE_CATEGORY
+class Seedream50LiteNode(Seedream50FlashNode):
+    DEPRECATED = True
+    DESCRIPTION = "Legacy Lite workflows use Seedream 5.0 Flash. Disable group generation and web search, or use the Flash node."
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
-                "size": (["2K", "3K", "4K"], {"default": "2K"}),
+                "size": (list(SIZE_PRESETS), {"default": "2K"}),
                 "output_format": (["png", "jpeg"], {"default": "png"}),
                 "sequential_mode": (["disabled", "auto"], {"default": "disabled"}),
                 "max_images": ("INT", {"default": 1, "min": 1, "max": 15, "step": 1}),
@@ -246,19 +237,13 @@ class Seedream50LiteNode:
         web_search,
         image=None,
     ):
-        config = load_config()
-        reference_images = image_batch_to_data_urls(image, limit=14)
-        payload = build_payload(
-            str(config.get("lite_model") or LITE_MODEL),
-            prompt,
-            size,
-            output_format,
-            images=reference_images,
-            sequential_mode=sequential_mode,
-            max_images=max_images,
-            web_search=web_search,
-        )
-        return (request_images(payload),)
+        if sequential_mode != "disabled" or web_search:
+            raise ValueError(
+                "Seedream 5.0 Lite is no longer available; this legacy node now uses Flash. "
+                "Flash supports single-image generation without web search. "
+                "Set sequential_mode=disabled and web_search=false, or use the Seedream 5.0 Flash node."
+            )
+        return super().generate(prompt, size, output_format, image=image)
 
 
 class SeedreamSaveImageNode(SaveImage):
@@ -284,6 +269,7 @@ class SeedreamSaveImageNode(SaveImage):
 NODE_CLASS_MAPPINGS = {
     "ComfyUI-Seedream 5.5": Seedream55Node,
     "ComfyUI-Seedream 5.0 Pro": Seedream50ProNode,
+    "ComfyUI-Seedream 5.0 Flash": Seedream50FlashNode,
     "ComfyUI-Seedream 5.0 Lite": Seedream50LiteNode,
     "ComfyUI-Seedream Save Image": SeedreamSaveImageNode,
 }
